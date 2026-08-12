@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import Network
 import UIKit
 
 @MainActor
@@ -47,6 +48,16 @@ final class ClientSession: ObservableObject {
     func reconnectIfNeeded() {
         guard let host = connectedHost else { return }
         sender.disconnect()
+        connect(to: host)
+    }
+
+    func connectManually(ip: String) {
+        let host = DiscoveredHost(
+            id: ip,
+            name: ip,
+            endpoint: .hostPort(host: NWEndpoint.Host(ip), port: NWEndpoint.Port(rawValue: NetworkConfig.defaultPort)!)
+        )
+        status = "Connecting to \(ip)…"
         connect(to: host)
     }
 

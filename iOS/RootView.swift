@@ -15,6 +15,7 @@ struct RootView: View {
 
 struct DiscoveryScreen: View {
     @EnvironmentObject var session: ClientSession
+    @AppStorage("manualIP") private var manualIP = "192.168.0.100"
 
     var body: some View {
         ZStack {
@@ -65,6 +66,16 @@ struct DiscoveryScreen: View {
                 }
                 .scrollContentBackground(.hidden)
                 .background(.clear)
+
+                HStack {
+                    TextField("Mac IP", text: $manualIP)
+                        .textFieldStyle(.roundedBorder)
+                        .keyboardType(.decimalPad)
+                        .autocorrectionDisabled()
+                    Button("Connect") { session.connectManually(ip: manualIP.trimmingCharacters(in: .whitespaces)) }
+                        .buttonStyle(.borderedProminent)
+                }
+                .padding(.horizontal)
             }
         }
     }

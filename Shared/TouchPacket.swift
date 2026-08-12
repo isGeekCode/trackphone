@@ -8,7 +8,7 @@ enum TouchPhase: UInt8, Codable {
     case cancelled = 5
 }
 
-struct TouchSample: Codable {
+struct TouchSample: Codable, Equatable {
     var id: UInt32
     var x: Float
     var y: Float

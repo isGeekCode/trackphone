@@ -8,6 +8,8 @@ final class ClientSession: ObservableObject {
     @Published var discovered: [DiscoveredHost] = []
     @Published var connectedHost: DiscoveredHost?
     @Published var status: String = "Searching for Mac…"
+    /// Currently-down touches, for on-screen display only (ended/cancelled excluded).
+    @Published var liveTouches: [TouchSample] = []
 
     private let browser = BonjourBrowser()
     private let sender = TouchSender()
@@ -78,6 +80,7 @@ final class ClientSession: ObservableObject {
     }
 
     func sendTouches(surface: CGSize, touches: [TouchSample]) {
+        liveTouches = touches.filter { $0.phase != .ended && $0.phase != .cancelled }
         seq &+= 1
         let packet = TouchPacket(
             seq: seq,

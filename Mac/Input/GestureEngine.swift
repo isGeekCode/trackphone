@@ -35,9 +35,13 @@ final class GestureEngine {
     private var scrollVelocityHistory: [(time: TimeInterval, dx: Double, dy: Double)] = []
     private var momentumTimer: DispatchSourceTimer?
 
-    // Three-finger swipe state
-    private var threeFingerStart: CGPoint?
-    private var threeFingerHandled = false
+    // Three-finger drag state (centroid tracking, 1:1 — no accel curve)
+    private var threeFingerDragCentroid: CGPoint?
+    private var dragFromThreeFinger = false
+
+    // Four-finger swipe state (Mission Control / Spaces / App Exposé — takes over the slot 3-finger swipe used)
+    private var fourFingerSwipeStart: CGPoint?
+    private var fourFingerSwipeHandled = false
 
     // Tap session state (one session = 0-fingers → fingers down → 0-fingers)
     private var sessionMaxFingers: Int = 0
@@ -113,6 +117,17 @@ final class GestureEngine {
         // measures against the previous one's spread and reads inverted.
         if fingers < 4 { prevSpread = nil }
 
+        // Three-finger drag ends the moment fingers drop below 3.
+        // Waiting for fingers == 0 would drag through the 2-finger (scroll) and
+        // 1-finger (move) range while lifting off, and if the final .ended packet
+        // is lost over UDP it would never release at all.
+        if dragFromThreeFinger && fingers < 3 {
+            EventInjector.mouseUp(button: .left)
+            dragInProgress = false
+            dragFromThreeFinger = false
+            threeFingerDragCentroid = nil
+        }
+
         // === Phase 2: gesture dispatch (handlers compare sample.x against tracked.lastX which holds the PREVIOUS frame's position) ===
         switch fingers {
         case 1:
@@ -126,7 +141,7 @@ final class GestureEngine {
             resetTwo()
         default:
             handleManyFinger(packet: packet, count: fingers)   // pinch -> Launchpad / Show Desktop
-            handleThreeFinger(packet: packet)                  // swipe -> Mission Control / Spaces / App Expose
+            handleFourFingerSwipe(packet: packet)               // swipe -> Mission Control / Spaces / App Expose
             resetTwo()
             // No resetThree() here: it wiped the swipe tracking state every frame.
         }
@@ -154,8 +169,10 @@ final class GestureEngine {
             finalizeScrollIfNeeded()
             finalizePinchIfNeeded()
             finalizeRotateIfNeeded()
-            threeFingerStart = nil
-            threeFingerHandled = false
+            threeFingerDragCentroid = nil
+            dragFromThreeFinger = false
+            fourFingerSwipeStart = nil
+            fourFingerSwipeHandled = false
             sessionMaxFingers = 0
             sessionStillEligible = true
             sessionBriefEligible = true
@@ -163,7 +180,7 @@ final class GestureEngine {
     }
 
     private func evaluateSessionEnd(at now: TimeInterval) {
-        // If we were dragging (left button held from tap-and-drag), release the drag.
+        // If we were dragging (left button held from tap-and-drag or 3-finger drag), release the drag.
         if dragInProgress {
             EventInjector.mouseUp(button: .left)
             dragInProgress = false
@@ -178,9 +195,7 @@ final class GestureEngine {
             dragPrimedUntil = now + tapAndDragWindow
         case 2:
             EventInjector.click(button: .right)
-        case 3:
-            // Three-finger tap → Look Up (Cmd+Ctrl+D)
-            keyChord(virtual: 0x02, flags: [.maskCommand, .maskControl])
+        // case 3 (Look Up) removed — three fingers is now drag. A still 3-finger tap does nothing.
         default:
             break
         }
@@ -281,7 +296,7 @@ final class GestureEngine {
         scrollPrevCentroid = centroid
     }
 
-    // MARK: - Three fingers
+    // MARK: - Three fingers (drag — matches the user's "three finger drag" Mac setting)
 
     private func handleThreeFinger(packet: TouchPacket) {
         let touches = packet.touches.filter { $0.phase != .ended && $0.phase != .cancelled }
@@ -290,12 +305,40 @@ final class GestureEngine {
         let cy = touches.prefix(3).reduce(CGFloat(0)) { $0 + CGFloat($1.y) } / 3.0 * CGFloat(packet.surfaceHeight)
         let centroid = CGPoint(x: cx, y: cy)
 
-        if threeFingerStart == nil {
-            threeFingerStart = centroid
-            threeFingerHandled = false
+        guard let prev = threeFingerDragCentroid else {
+            threeFingerDragCentroid = centroid
+            return
+        }
+        threeFingerDragCentroid = centroid
+
+        let dx = centroid.x - prev.x
+        let dy = centroid.y - prev.y
+        guard dx != 0 || dy != 0 else { return }
+
+        if !dragInProgress {
+            EventInjector.mouseDown(button: .left)
+            dragInProgress = true
+            dragFromThreeFinger = true
+        }
+        // Pass the centroid delta through 1:1 — no acceleration curve, drag needs precision.
+        EventInjector.moveCursor(by: CGVector(dx: dx, dy: dy))
+    }
+
+    // MARK: - Four+ fingers swipe (Mission Control / Spaces / App Exposé — takes over the slot 3-finger swipe used)
+
+    private func handleFourFingerSwipe(packet: TouchPacket) {
+        let touches = packet.touches.filter { $0.phase != .ended && $0.phase != .cancelled }
+        guard touches.count >= 3 else { return }
+        let cx = touches.prefix(3).reduce(CGFloat(0)) { $0 + CGFloat($1.x) } / 3.0 * CGFloat(packet.surfaceWidth)
+        let cy = touches.prefix(3).reduce(CGFloat(0)) { $0 + CGFloat($1.y) } / 3.0 * CGFloat(packet.surfaceHeight)
+        let centroid = CGPoint(x: cx, y: cy)
+
+        if fourFingerSwipeStart == nil {
+            fourFingerSwipeStart = centroid
+            fourFingerSwipeHandled = false
         }
 
-        guard !threeFingerHandled, let start = threeFingerStart else { return }
+        guard !fourFingerSwipeHandled, let start = fourFingerSwipeStart else { return }
         let dx = centroid.x - start.x
         let dy = centroid.y - start.y
         let threshold: CGFloat = 60
@@ -307,14 +350,14 @@ final class GestureEngine {
             } else {
                 keyChord(virtual: 0x7B, flags: .maskControl) // ← Left arrow
             }
-            threeFingerHandled = true
+            fourFingerSwipeHandled = true
         } else if abs(dy) > threshold {
             if dy < 0 {
                 EventInjector.missionControl()
             } else {
                 EventInjector.appExpose()
             }
-            threeFingerHandled = true
+            fourFingerSwipeHandled = true
         }
     }
 
@@ -437,8 +480,8 @@ final class GestureEngine {
     }
 
     private func resetThree() {
-        threeFingerStart = nil
-        threeFingerHandled = false
+        fourFingerSwipeStart = nil
+        fourFingerSwipeHandled = false
     }
 
     private func resetMulti() {

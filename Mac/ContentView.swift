@@ -53,8 +53,9 @@ struct ContentView: View {
                     Label("2 finger tap — right click", systemImage: "2.circle")
                     Label("2 finger drag — scroll", systemImage: "arrow.up.and.down")
                     Label("2 finger pinch — zoom", systemImage: "arrow.up.left.and.down.right.magnifyingglass")
-                    Label("3 finger swipe — Mission Control / Spaces", systemImage: "rectangle.3.group")
-                    Label("3 finger tap — Look Up", systemImage: "3.circle")
+                    Label("3 finger drag — drag (press & move)", systemImage: "hand.draw")
+                    Label("4 finger swipe — Mission Control / Spaces / App Exposé", systemImage: "rectangle.3.group")
+                    Label("4 finger pinch — Launchpad / Show Desktop", systemImage: "square.grid.2x2")
                 }
                 .font(.caption)
                 .padding(8)

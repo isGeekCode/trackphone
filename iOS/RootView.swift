@@ -117,5 +117,7 @@ struct TrackpadScreen: View {
             }
             .padding()
         }
+        .defersSystemGestures(on: .bottom)
+        .persistentSystemOverlays(.hidden)
     }
 }
